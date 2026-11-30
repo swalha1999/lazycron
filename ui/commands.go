@@ -101,7 +101,8 @@ type disableCompletedOneShotsMsg struct {
 }
 
 // disableCompletedOneShots checks enabled one-shot jobs against history
-// and disables any that have already executed. This acts as a backup for the
+// and disables any that a scheduled run has already consumed (see
+// oneShotConsumed). This acts as a backup for the
 // shell-based auto-disable in record.sh, which can fail on macOS due to
 // crontab permission restrictions in cron execution context.
 func disableCompletedOneShots(b backend.Backend, jobs []cron.Job, hist []history.Entry) tea.Cmd {
@@ -110,20 +111,9 @@ func disableCompletedOneShots(b backend.Backend, jobs []cron.Job, hist []history
 	copy(updated, jobs)
 
 	return func() tea.Msg {
-		// Build set of job IDs that have history entries
-		ran := make(map[string]bool, len(hist))
-		for _, e := range hist {
-			if e.JobID != "" {
-				ran[e.JobID] = true
-			} else {
-				ran[e.JobName] = true
-			}
-		}
-
-		// Find enabled one-shot jobs that have already run
 		count := 0
 		for i := range updated {
-			if updated[i].OneShot && updated[i].Enabled && ran[updated[i].ID] {
+			if updated[i].Enabled && oneShotConsumed(updated[i], hist) {
 				updated[i].Enabled = false
 				count++
 			}

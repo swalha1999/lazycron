@@ -233,6 +233,14 @@ func NextRuns(expr string, n int) []time.Time {
 	return results
 }
 
+// FiresAt reports whether a five-field cron expression fires in the minute
+// containing t, read in t's own time zone. It returns false for anything
+// else (macros such as @reboot, malformed expressions).
+func FiresAt(expr string, t time.Time) bool {
+	parts := strings.Fields(expr)
+	return len(parts) == 5 && matchesCron(t, parts)
+}
+
 func matchesCron(t time.Time, parts []string) bool {
 	return matchField(parts[0], t.Minute(), 0, 59) &&
 		matchField(parts[1], t.Hour(), 0, 23) &&

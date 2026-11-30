@@ -404,3 +404,23 @@ func TestDatetimeToCron_MonthDayAt(t *testing.T) {
 		t.Errorf("resolved time = %d:%d, want 14:30", resolved.Hour(), resolved.Minute())
 	}
 }
+
+func TestFiresAt(t *testing.T) {
+	at := time.Date(2026, time.December, 1, 9, 0, 30, 0, time.FixedZone("x", 2*3600))
+	cases := []struct {
+		expr string
+		want bool
+	}{
+		{"0 9 1 12 *", true},
+		{"* * * * *", true},
+		{"1 9 1 12 *", false},
+		{"0 9 2 12 *", false},
+		{"@reboot", false},
+		{"0 9 1", false},
+	}
+	for _, tc := range cases {
+		if got := FiresAt(tc.expr, at); got != tc.want {
+			t.Errorf("FiresAt(%q) = %v, want %v", tc.expr, got, tc.want)
+		}
+	}
+}
