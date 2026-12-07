@@ -72,9 +72,10 @@ A herdr-mode crontab line:
 The line only calls `lazycron exec`; the job's command stays in
 `~/.lazycron/scripts/<id>.sh`. `exec` prints nothing (no cron mail) and exits
 non-zero only when it could not start the job, so lazycron must be installed
-where cron runs (`lazycron doctor` checks the link). If herdr-core is missing
-or cannot start the terminal, `exec` runs the job plainly itself and records
-`fallback_reason`. Crontabs written before v0.16 still carry a
+where cron runs (`lazycron doctor` checks the `~/.lazycron/bin/lazycron`
+link). Without it the job does not run and no history entry is written. If
+herdr-core is missing or cannot start the terminal, `exec` runs the job plainly
+itself and records `fallback_reason`. Crontabs written before v0.16 still carry a
 `|| { <plain record line>; }` fallback; `lazycron setup` rewrites them.
 
 ### Why runs are held open
