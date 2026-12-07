@@ -72,7 +72,7 @@ With the herdr runner (`lazycron setup`, or `--runner herdr` per job), each run 
 
 - **Watch or take over**: press `a` on a job (its running run) or a history entry, or run `lazycron attach <run>`; detach with `ctrl+\`.
 - **Seen later**: after the job ends the terminal stays open for `herdr.hold` (default 72h) in `~/.lazycron/Cron`, so herdr-app, which only shows live terminals, still picks up a 02:00 run when you open it in the morning, in a space named "Cron". Close the pane when done.
-- **Never lost**: if herdr-core is missing or can't start the run, the job runs plainly and the history entry says why. If the lazycron binary is gone, the crontab line runs the job through the plain record wrapper.
+- **Never lost**: if herdr-core is missing or can't start the run, the job runs plainly and the history entry says why. The crontab line itself only calls `~/.lazycron/bin/lazycron exec`, so lazycron must stay installed where cron runs; `lazycron doctor` checks that link.
 - **Tidy**: only the newest `herdr.keep_runs` (default 5) finished run terminals per job are kept.
 
 See [docs/herdr.md](docs/herdr.md) for details and configuration.
