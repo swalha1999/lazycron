@@ -21,7 +21,7 @@ type ExecRequest struct {
 
 // execLocally runs job on this machine through the run engine, with paths
 // for scripts/history/runs, and returns the recorded history entry.
-func execLocally(b Backend, paths runner.Paths, job cron.Job, req ExecRequest) (history.Entry, error) {
+func execLocally(b crontabText, paths runner.Paths, job cron.Job, req ExecRequest) (history.Entry, error) {
 	if err := ensureScript(paths, job); err != nil {
 		return history.Entry{}, err
 	}
@@ -34,7 +34,7 @@ func execLocally(b Backend, paths runner.Paths, job cron.Job, req ExecRequest) (
 		_ = config.Save(cfg) // keep the herdr-app space stable across runs
 	}
 	e := runner.NewExecutor(paths, cfg)
-	e.DisableOnce = func(jobID string) error { return setJobEnabled(b, jobID, false) }
+	e.DisableOnce = func(jobID string) error { return disableJobInPlace(b, jobID) }
 	return e.Run(runner.Request{
 		JobID:   job.ID,
 		JobName: job.Name,
@@ -57,19 +57,28 @@ func ensureScript(paths runner.Paths, job cron.Job) error {
 	return cron.WriteScriptIn(paths.Scripts, job.ID, job.Command)
 }
 
-// setJobEnabled flips one job's enabled flag in b's crontab.
-func setJobEnabled(b Backend, jobID string, enabled bool) error {
-	jobs, err := b.ReadJobs()
+// crontabText is a backend whose crontab can be read and written as text.
+type crontabText interface {
+	readCrontab() (string, error)
+	writeCrontab(content string) error
+}
+
+// disableJobInPlace disables one job by editing only its crontab line, so
+// the rest of the crontab keeps its runner even when this process has a
+// different default runner (a server's own config, or an unreadable one).
+func disableJobInPlace(b crontabText, jobID string) error {
+	content, err := b.readCrontab()
 	if err != nil {
 		return err
 	}
-	for i := range jobs {
-		if jobs[i].ID == jobID {
-			jobs[i].Enabled = enabled
-			return b.WriteJobs(jobs)
-		}
+	updated, found := cron.DisableJobLine(content, jobID)
+	if !found {
+		return fmt.Errorf("job %s not found", jobID)
 	}
-	return fmt.Errorf("job %s not found", jobID)
+	if updated == content {
+		return nil
+	}
+	return b.writeCrontab(updated)
 }
 
 // startLocally ensures the script exists and starts a detached `lazycron
