@@ -34,6 +34,10 @@ func (b *LocalBackend) WriteJobs(jobs []cron.Job) error {
 	return cron.WriteCrontab(jobs)
 }
 
+func (b *LocalBackend) readCrontab() (string, error) { return cron.ReadCrontab() }
+
+func (b *LocalBackend) writeCrontab(content string) error { return cron.InstallCrontab(content) }
+
 func (b *LocalBackend) LoadHistory() ([]history.Entry, error) {
 	return history.LoadAll()
 }
