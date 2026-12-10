@@ -282,3 +282,49 @@ func TestExecLineIsClean(t *testing.T) {
 		t.Fatalf("crontab line = %q, want %q", line, want)
 	}
 }
+
+// TestExecOnceKeepsOtherHerdrLines covers a one-shot firing where this
+// process's default runner is plain (a server whose herdr runner lives only
+// in the local config, or an unreadable config): only the fired job's line
+// may change, the other herdr jobs must stay exec lines.
+func TestExecOnceKeepsOtherHerdrLines(t *testing.T) {
+	for name, cfg := range map[string]string{
+		"plain config":      "runner: plain\n",
+		"unreadable config": "servers: [this is: not: valid",
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := newTestEnv(t)
+			env.useHerdr()
+			env.mustRun(addArgs("a", "A", "every hour", "true")...)
+			env.mustRun(addArgs("b", "B", "2030-01-01 09:00", "true", "--once")...)
+			appendFile(t, env.cronFile, "# hand-written\n*/5 * * * * echo hi\n")
+			before, _ := os.ReadFile(env.cronFile)
+
+			writeFile(t, filepath.Join(env.home, ".lazycron", "config.yml"), cfg)
+			cron.DefaultRunner = "plain" // a fresh exec process starts with the plain default
+			env.mustRun("exec", "b", "--name", "B", "--runner", "plain", "--once")
+
+			after, _ := os.ReadFile(env.cronFile)
+			bLine := "0 9 1 1 * '" + filepath.Join(env.home, ".lazycron", "bin", "lazycron") + "' exec 'b' --name 'B' --once"
+			want := strings.Replace(string(before), "\n"+bLine+"\n", "\n#DISABLED "+bLine+"\n", 1)
+			if want == string(before) {
+				t.Fatalf("one-shot line %q not in crontab:\n%s", bLine, before)
+			}
+			if string(after) != want {
+				t.Fatalf("crontab changed beyond disabling b:\nbefore:\n%s\nafter:\n%s", before, after)
+			}
+		})
+	}
+}
+
+func appendFile(t *testing.T, path, text string) {
+	t.Helper()
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if _, err := f.WriteString(text); err != nil {
+		t.Fatal(err)
+	}
+}

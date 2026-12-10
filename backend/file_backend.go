@@ -56,6 +56,11 @@ func (b *FileBackend) readCrontab() (string, error) {
 	return string(data), err
 }
 
+// writeCrontab replaces the crontab file's content.
+func (b *FileBackend) writeCrontab(content string) error {
+	return os.WriteFile(b.cronFile, []byte(content), 0o644)
+}
+
 func (b *FileBackend) ReadJobs() ([]cron.Job, error) {
 	content, err := b.readCrontab()
 	if err != nil {
@@ -72,8 +77,7 @@ func (b *FileBackend) WriteJobs(jobs []cron.Job) error {
 	if err := cron.SyncScriptsIn(b.ScriptsDir(), jobs); err != nil {
 		return fmt.Errorf("sync scripts: %w", err)
 	}
-	content := cron.KeepForeignLines(existing, cron.RelocateCrontab(cron.FormatCrontab(jobs), b.ScriptsDir(), ""))
-	return os.WriteFile(b.cronFile, []byte(content), 0o644)
+	return b.writeCrontab(cron.KeepForeignLines(existing, cron.RelocateCrontab(cron.FormatCrontab(jobs), b.ScriptsDir(), "")))
 }
 
 func (b *FileBackend) LoadHistory() ([]history.Entry, error) {
