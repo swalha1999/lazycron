@@ -8,10 +8,16 @@ import (
 	"github.com/swalha1999/lazycron/history"
 )
 
-// writeRecorder is a backend that only records WriteJobs calls.
+// writeRecorder is a backend whose crontab holds jobs and that records
+// WriteJobs calls.
 type writeRecorder struct {
 	backend.Backend
+	jobs   []cron.Job
 	writes [][]cron.Job
+}
+
+func (w *writeRecorder) ReadJobs() ([]cron.Job, error) {
+	return append([]cron.Job(nil), w.jobs...), nil
 }
 
 func (w *writeRecorder) WriteJobs(jobs []cron.Job) error {
@@ -88,8 +94,8 @@ func TestOneShotConsumedIgnoresRecurringJobs(t *testing.T) {
 
 func runDisable(t *testing.T, jobs []cron.Job, hist []history.Entry) (disableCompletedOneShotsMsg, *writeRecorder) {
 	t.Helper()
-	b := &writeRecorder{}
-	msg := disableCompletedOneShots(b, jobs, hist)().(disableCompletedOneShotsMsg)
+	b := &writeRecorder{jobs: jobs}
+	msg := disableCompletedOneShots(b, hist)().(disableCompletedOneShotsMsg)
 	return msg, b
 }
 
@@ -123,6 +129,6 @@ func TestDisableCompletedOneShotsDisablesScheduledRun(t *testing.T) {
 		t.Fatalf("written jobs = %+v, want only deploy disabled", b.writes[0])
 	}
 	if !jobs[0].Enabled {
-		t.Fatal("the model's job slice was mutated")
+		t.Fatal("the jobs as read were mutated in place")
 	}
 }
