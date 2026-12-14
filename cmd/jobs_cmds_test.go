@@ -262,3 +262,28 @@ func TestExportRoundTripsThroughApply(t *testing.T) {
 		t.Fatalf("export -> apply should be a no-op: %+v\n%s", res, out)
 	}
 }
+
+func TestUnmanagedLineCanBeManagedByListedID(t *testing.T) {
+	env := newTestEnv(t)
+	if err := os.WriteFile(env.cronFile, []byte("0 3 * * * /usr/bin/backup.sh\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	id := env.jobs()[0].ID
+	if again := env.jobs()[0].ID; again != id {
+		t.Fatalf("id changed between reads: %q then %q", id, again)
+	}
+
+	var detail jobDetail
+	env.mustRun("get", id).decode(t, &detail)
+	if detail.ID != id {
+		t.Fatalf("get returned %q, want %q", detail.ID, id)
+	}
+	env.mustRun("edit", id, "--schedule", "0 4 * * *")
+	if got := env.jobs()[0]; got.ID != id || got.Schedule != "0 4 * * *" {
+		t.Fatalf("edit lost the id or schedule: %+v", got)
+	}
+	env.mustRun("rm", id)
+	if len(env.jobs()) != 0 {
+		t.Fatal("rm did not delete")
+	}
+}

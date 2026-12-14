@@ -190,6 +190,7 @@ func parseCrontab(output, scriptsDir string) parsedCrontab {
 	lines := strings.Split(output, "\n")
 	var doc parsedCrontab
 	autoIndex := 1
+	ids := newStableIDs()
 
 	for i := 0; i < len(lines); i++ {
 		line := strings.TrimSpace(lines[i])
@@ -199,8 +200,13 @@ func parseCrontab(output, scriptsDir string) parsedCrontab {
 
 		// A name comment (# job-name [TAG:color]) names the job line after it.
 		if isNameComment(line) && i+1 < len(lines) {
-			if job, ok := parseJobLine(strings.TrimSpace(lines[i+1]), "", scriptsDir); ok {
-				doc.jobs = append(doc.jobs, applyNameComment(job, line))
+			next := strings.TrimSpace(lines[i+1])
+			if job, ok := parseJobLine(next, "", scriptsDir); ok {
+				job = applyNameComment(job, line)
+				if job.ID == "" {
+					job.ID = ids.next(line + "\n" + next)
+				}
+				doc.jobs = append(doc.jobs, job)
 				i++
 				continue
 			}
@@ -210,7 +216,7 @@ func parseCrontab(output, scriptsDir string) parsedCrontab {
 		if job, ok := parseJobLine(line, "", scriptsDir); ok {
 			job.Name = fmt.Sprintf("job-%d", autoIndex)
 			autoIndex++
-			job.ID = GenerateID()
+			job.ID = ids.next(line)
 			doc.jobs = append(doc.jobs, job)
 			continue
 		}
@@ -225,6 +231,7 @@ func parseCrontab(output, scriptsDir string) parsedCrontab {
 // CrontabLineFor writes "<name> @id:<id> @runner:<r> @once [tag:color]
 // {project}", so the suffixes come off in reverse: a name that happens to
 // contain " @once" or brackets is never mistaken for a marker.
+// The id stays empty when the comment has no @id: marker.
 func applyNameComment(job Job, comment string) Job {
 	name := strings.TrimSpace(strings.TrimPrefix(comment, "#"))
 	name, job.Project = extractProject(name)
@@ -232,9 +239,6 @@ func applyNameComment(job Job, comment string) Job {
 	name, job.OneShot = extractOnce(name)
 	name, job.ID = extractID(name)
 	job.Name, job.Runner = extractRunner(name)
-	if job.ID == "" {
-		job.ID = GenerateID()
-	}
 	return job
 }
 
