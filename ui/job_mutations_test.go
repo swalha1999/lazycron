@@ -218,3 +218,33 @@ func TestReplaceJobKeepsCurrentEnabledState(t *testing.T) {
 		t.Fatalf("got %+v", got[0])
 	}
 }
+
+// A hand-written line has no @id: marker, so its id comes from its text. The
+// TUI must find it again on the fresh read that every save starts with.
+func TestToggleHandWrittenLine(t *testing.T) {
+	dir := t.TempDir()
+	cronFile := filepath.Join(dir, "crontab")
+	if err := os.WriteFile(cronFile, []byte("0 3 * * * /usr/bin/backup.sh\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	b := backend.NewFileBackend(cronFile, filepath.Join(dir, "history"))
+	loaded, err := b.ReadJobs()
+	if err != nil || len(loaded) != 1 {
+		t.Fatalf("read: %v %v", loaded, err)
+	}
+	m := NewModel(backend.NewManagerWithBackend(b), "test")
+	m.mode = modeNormal
+	m.focusPanel = panelJobs
+	next, _ := m.Update(jobsLoadedMsg{jobs: loaded})
+	m = next.(Model)
+	id := loaded[0].ID
+
+	m = pressSpaceOn(t, m, id)
+	if j, ok := jobByID(t, b, id); !ok || j.Enabled {
+		t.Fatalf("hand-written job not disabled: %+v found=%v", j, ok)
+	}
+	pressSpaceOn(t, m, id)
+	if j, ok := jobByID(t, b, id); !ok || !j.Enabled {
+		t.Fatalf("hand-written job not re-enabled: %+v found=%v", j, ok)
+	}
+}
