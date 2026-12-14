@@ -47,9 +47,25 @@ func (e *testEnv) prePopulate(t *testing.T, jobs []cron.Job) {
 	}
 }
 
-// readJobs reads jobs from the crontab file.
+// settle waits until the crontab file has stopped changing. processCmd gives
+// up on a command after 50ms, so on a slow machine a save may still be
+// running in its goroutine when the test goes on to check the file.
+func (e *testEnv) settle() {
+	const quiet, limit = 200 * time.Millisecond, 5 * time.Second
+	last, _ := os.ReadFile(e.cronFile)
+	stableSince := time.Now()
+	for start := time.Now(); time.Since(start) < limit && time.Since(stableSince) < quiet; {
+		time.Sleep(20 * time.Millisecond)
+		if cur, _ := os.ReadFile(e.cronFile); string(cur) != string(last) {
+			last, stableSince = cur, time.Now()
+		}
+	}
+}
+
+// readJobs reads jobs from the crontab file once pending saves have landed.
 func (e *testEnv) readJobs(t *testing.T) []cron.Job {
 	t.Helper()
+	e.settle()
 	jobs, err := e.fb.ReadJobs()
 	if err != nil {
 		t.Fatalf("readJobs: %v", err)
@@ -60,6 +76,7 @@ func (e *testEnv) readJobs(t *testing.T) []cron.Job {
 // cronFileContents returns the raw crontab file contents.
 func (e *testEnv) cronFileContents(t *testing.T) string {
 	t.Helper()
+	e.settle()
 	data, err := os.ReadFile(e.cronFile)
 	if err != nil {
 		if os.IsNotExist(err) {
