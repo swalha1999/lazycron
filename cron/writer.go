@@ -76,7 +76,11 @@ func WriteCrontab(jobs []Job) error {
 	if err := SyncScripts(jobs); err != nil {
 		return fmt.Errorf("sync scripts: %w", err)
 	}
-	content := KeepForeignLines(existing, FormatCrontab(jobs))
+	return InstallCrontab(KeepForeignLines(existing, FormatCrontab(jobs)))
+}
+
+// InstallCrontab replaces the current crontab with content as given.
+func InstallCrontab(content string) error {
 	out, err := runCrontab(content, "-")
 	if err != nil {
 		return fmt.Errorf("crontab -: %s", strings.TrimSpace(out))
