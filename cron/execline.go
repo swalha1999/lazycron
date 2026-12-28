@@ -52,7 +52,7 @@ const (
 
 // ExecLine is the crontab command that runs j through `lazycron exec`.
 func ExecLine(j Job) string {
-	call := fmt.Sprintf("%s exec %s --name %s", ShellQuote(LazycronBinPath()), ShellQuote(j.ID), ShellQuote(j.Name))
+	call := fmt.Sprintf("%s exec %s --name %s", ShellQuote(LazycronBinPath()), ShellQuote(j.ID), quoteCronName(j.Name))
 	if j.OneShot {
 		call += " --once"
 	}

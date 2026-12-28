@@ -50,7 +50,7 @@ const wrapEndMarker = `; } 2>&1); __lc_ec=$?;`
 // backticks or $VAR in them.
 func WrapWithRecord(command, jobID, jobName string) string {
 	return fmt.Sprintf(`%s%s%s echo "$__lc_out" | %s %s %s "$__lc_ec"`,
-		wrapPrefix, command, wrapEndMarker, RecordBinPath(), ShellQuote(jobID), ShellQuote(jobName))
+		wrapPrefix, command, wrapEndMarker, RecordBinPath(), ShellQuote(jobID), quoteCronName(jobName))
 }
 
 // WrapWithRecordOnce wraps a command like WrapWithRecord but appends --once
@@ -113,7 +113,10 @@ func jobCommand(rawCommand, scriptsDir string) string {
 	if IsExecLine(rawCommand) && !isLegacyExecLine(rawCommand) {
 		return execLineCommand(rawCommand, scriptsDir)
 	}
-	return StripRecord(rawCommand)
+	if command := StripRecord(rawCommand); command != rawCommand {
+		return command
+	}
+	return decodeCronCommand(rawCommand)
 }
 
 // CrontabLine returns the crontab representation of a job,
