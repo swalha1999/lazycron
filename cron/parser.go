@@ -176,27 +176,35 @@ func Parse(output string) []Job {
 // ParseIn is Parse for a crontab whose job scripts live in scriptsDir: a
 // server's ~/.lazycron/scripts, or the directory beside a crontab file.
 func ParseIn(output, scriptsDir string) []Job {
-	return parseCrontab(output, scriptsDir).jobs
+	var jobs []Job
+	for _, entry := range parseCrontab(output, scriptsDir) {
+		if entry.job.ID != "" {
+			job := entry.job
+			job.Command = resolveScript(job.Command)
+			jobs = append(jobs, job)
+		}
+	}
+	return jobs
 }
 
-// parsedCrontab is a crontab split into the jobs lazycron manages and the
-// foreign lines it does not (env assignments, @reboot entries, comments).
-type parsedCrontab struct {
-	jobs    []Job
-	foreign []string // verbatim, in original order
+// A crontabEntry holds one job (including its optional name comment) or
+// one verbatim foreign line. Only ParseIn needs to read the job scripts.
+type crontabEntry struct {
+	text string
+	job  Job // empty ID for a foreign line
 }
 
-func parseCrontab(output, scriptsDir string) parsedCrontab {
-	lines := strings.Split(output, "\n")
-	var doc parsedCrontab
+func parseCrontab(output, scriptsDir string) []crontabEntry {
+	if output == "" {
+		return nil
+	}
+	lines := strings.Split(strings.TrimSuffix(output, "\n"), "\n")
+	var entries []crontabEntry
 	autoIndex := 1
 	ids := newStableIDs()
 
 	for i := 0; i < len(lines); i++ {
 		line := strings.TrimSpace(lines[i])
-		if line == "" {
-			continue
-		}
 
 		// A name comment (# job-name [TAG:color]) names the job line after it.
 		if isNameComment(line) && i+1 < len(lines) {
@@ -206,7 +214,7 @@ func parseCrontab(output, scriptsDir string) parsedCrontab {
 				if job.ID == "" {
 					job.ID = ids.next(line + "\n" + next)
 				}
-				doc.jobs = append(doc.jobs, job)
+				entries = append(entries, crontabEntry{text: lines[i] + "\n" + lines[i+1], job: job})
 				i++
 				continue
 			}
@@ -217,14 +225,14 @@ func parseCrontab(output, scriptsDir string) parsedCrontab {
 			job.Name = fmt.Sprintf("job-%d", autoIndex)
 			autoIndex++
 			job.ID = ids.next(line)
-			doc.jobs = append(doc.jobs, job)
+			entries = append(entries, crontabEntry{text: lines[i], job: job})
 			continue
 		}
 
-		doc.foreign = append(doc.foreign, lines[i])
+		entries = append(entries, crontabEntry{text: lines[i]})
 	}
 
-	return doc
+	return entries
 }
 
 // applyNameComment sets the name, id and markers from a name comment line.
@@ -316,9 +324,11 @@ func isNameComment(line string) bool {
 	if rest == "" {
 		return false
 	}
-	// Not an env assignment like PATH=...
+	// A commented assignment like "# PATH=/bin" is not a name. A managed
+	// name may contain "=" but the formatter also gives it an explicit ID.
 	if strings.Contains(strings.Fields(rest)[0], "=") {
-		return false
+		_, id := extractID(rest)
+		return id != ""
 	}
 	return true
 }
@@ -334,7 +344,7 @@ func parseJobLine(line, name, scriptsDir string) (Job, bool) {
 		return Job{
 			Name:     name,
 			Schedule: schedule,
-			Command:  resolveScript(jobCommand(rawCmd, scriptsDir)),
+			Command:  jobCommand(rawCmd, scriptsDir),
 			Enabled:  false,
 			Wrapped:  IsCurrentFormat(rawCmd),
 			ExecLine: IsExecLine(rawCmd),
@@ -354,7 +364,7 @@ func parseJobLine(line, name, scriptsDir string) (Job, bool) {
 	return Job{
 		Name:     name,
 		Schedule: schedule,
-		Command:  resolveScript(jobCommand(rawCmd, scriptsDir)),
+		Command:  jobCommand(rawCmd, scriptsDir),
 		Enabled:  true,
 		Wrapped:  IsCurrentFormat(rawCmd),
 		ExecLine: IsExecLine(rawCmd),

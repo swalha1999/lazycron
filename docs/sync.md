@@ -43,11 +43,11 @@ lazycron sync --project foo          # override the project name
 
 Sync is a **safe merge**:
 
-- **New job** (ID not in crontab) → added
-- **Existing job** (ID matches, fields changed) → updated
+- **New job** (ID not in crontab) → appended at the end, inheriting the environment in effect there
+- **Existing job** (ID matches, fields changed) → updated in place
 - **Unchanged job** → skipped
-- **Jobs not from `.lazycron/jobs/`** (TUI, hand-written, other projects) → untouched
-- **Other crontab lines** (`MAILTO=`/`PATH=`/`CRON_TZ=` settings, `@reboot`/`@daily` entries, unrelated comments) → kept verbatim, moved to the top of the crontab
+- **Jobs not from `.lazycron/jobs/`** (TUI, hand-written, other projects) → kept in their original section. Hand-written jobs may acquire a lazycron ID and script wrapper when the crontab is written.
+- **Other crontab lines** (`MAILTO=`/`PATH=`/`CRON_TZ=` settings, `@reboot`/`@daily` entries, unrelated comments) → kept verbatim in place so assignments still apply only to the jobs below them
 
 Sync never deletes jobs; remove a job you dropped with `lazycron rm <id>`. Running it twice with no changes changes nothing.
 

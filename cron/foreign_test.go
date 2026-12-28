@@ -65,13 +65,62 @@ func TestSpecialScheduleLinesAreNotJobs(t *testing.T) {
 
 func TestKeepForeignLinesRoundTrip(t *testing.T) {
 	withFakeScriptsDir(t)
-	first := KeepForeignLines(userCrontab, FormatCrontab(Parse(userCrontab)))
-	if !strings.HasPrefix(first, strings.Join(userForeign, "\n")+"\n") {
-		t.Errorf("foreign lines must lead the crontab byte-for-byte:\n%s", first)
+	formatted := FormatCrontab(Parse(userCrontab))
+	first := KeepForeignLines(userCrontab, formatted)
+	want := strings.Replace(userCrontab, "# my backup\n0 2 * * * /usr/local/bin/backup.sh\n", formatted, 1)
+	if first != want {
+		t.Errorf("foreign lines must stay in place byte-for-byte:\n%s", first)
 	}
 	second := KeepForeignLines(first, FormatCrontab(Parse(first)))
 	if second != first {
 		t.Errorf("rewriting must be stable, got\n%s\nwant\n%s", second, first)
+	}
+}
+
+func TestWriteCrontabKeepsEnvironmentSections(t *testing.T) {
+	withFakeScriptsDir(t)
+	const first = "CRON_TZ=America/New_York\nMAILTO=ops@example.com\n"
+	const next = "\nCRON_TZ=Asia/Tokyo\nMAILTO=tokyo@example.com\n"
+	const last = "  PATH=/opt/bin:/bin  \n"
+	tab := first + "# market open\n30 9 * * 1-5 /open\n" +
+		"0 10 * * * /obsolete\n" + next + "0 9 * * 1-5 /tokyo\n" + last
+	withFakeCrontab(t, func(stdin string, args ...string) (string, error) {
+		if args[0] == "-l" {
+			return tab, nil
+		}
+		tab = stdin
+		return "", nil
+	})
+	jobs := Parse(tab)
+	jobs[0].Name = "market=ny" // Still a job label when the first word contains "=".
+	jobs[2].Enabled = false
+	added := Job{ID: "abc12345", Name: "new", Schedule: "* * * * *", Command: "true", Enabled: true}
+	// The caller's order must not move a job into a different environment.
+	if err := WriteCrontab([]Job{added, jobs[2], jobs[0]}); err != nil {
+		t.Fatal(err)
+	}
+	want := first + jobs[0].CrontabLine() + "\n" + next + jobs[2].CrontabLine() + "\n" + last + added.CrontabLine() + "\n"
+	if tab != want {
+		t.Fatalf("got:\n%s\nwant:\n%s", tab, want)
+	}
+	if err := WriteCrontab(Parse(tab)); err != nil {
+		t.Fatal(err)
+	}
+	if tab != want {
+		t.Fatalf("second write changed the crontab:\n%s", tab)
+	}
+}
+
+func TestKeepForeignLinesAfterDeletingLastJob(t *testing.T) {
+	const job = "0 9 * * * /open\n"
+	for _, tc := range []struct{ existing, want string }{
+		{job, FormatCrontab(nil)},
+		{"MAILTO=ops\n" + job + "MAILTO=admin\n", "MAILTO=ops\nMAILTO=admin\n"},
+	} {
+		got := KeepForeignLines(tc.existing, FormatCrontab(nil))
+		if got != tc.want || KeepForeignLines(got, FormatCrontab(nil)) != got {
+			t.Errorf("deleting the last job from %q gave %q, want stable %q", tc.existing, got, tc.want)
+		}
 	}
 }
 
