@@ -46,3 +46,33 @@ func TestRemoteCrontabKeepsForeignLines(t *testing.T) {
 		t.Errorf("job paths must be relocated to the server home:\n%s", got)
 	}
 }
+
+func TestFileAndRemoteKeepAssignmentsAfterEarlierJobs(t *testing.T) {
+	const middle = "PATH=/bin\n@reboot /start\nPATH=/opt/bin\n"
+	const existing = "# first\n0 1 * * * /one\n" + middle + "# second\n0 2 * * * /two\n"
+	tab := filepath.Join(t.TempDir(), "crontab")
+	if err := os.WriteFile(tab, []byte(existing), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fb := NewFileBackend(tab, t.TempDir())
+	jobs, err := fb.ReadJobs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	jobs = append(jobs, newJob)
+	if err := fb.WriteJobs(jobs); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(tab)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := cron.FormatCrontab(jobs[:1]) + middle + cron.FormatCrontab(jobs[1:])
+	if string(got) != cron.RelocateCrontab(want, fb.ScriptsDir(), "") {
+		t.Errorf("file assignments moved:\n%s", got)
+	}
+	remote := remoteCrontab(existing, jobs, cron.DefaultRunner, "/home/srv")
+	if remote != cron.RelocateCrontab(want, "/home/srv/.lazycron/scripts", "/home/srv/.lazycron/bin") {
+		t.Errorf("remote assignments moved:\n%s", remote)
+	}
+}
