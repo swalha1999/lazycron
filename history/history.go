@@ -2,6 +2,7 @@ package history
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -99,13 +100,40 @@ func LoadEntry(path string) (Entry, error) {
 func ParseEntry(path string, data []byte) (Entry, error) {
 	var e Entry
 	if err := json.Unmarshal(data, &e); err != nil {
-		return Entry{}, err
+		fixed := escapeLegacyControls(data)
+		if fixed == nil || json.Unmarshal(fixed, &e) != nil {
+			return Entry{}, err
+		}
 	}
 	e.FilePath = path
 	if e.RunID == "" {
 		e.RunID = IDFromPath(path)
 	}
 	return e, nil
+}
+
+// Older record scripts left control bytes such as ANSI ESC unescaped.
+// Only repair bytes inside strings, preserving JSON whitespace and escapes.
+func escapeLegacyControls(data []byte) []byte {
+	var fixed []byte
+	start := 0
+	quoted := false
+	for i := 0; i < len(data); i++ {
+		switch c := data[i]; {
+		case c == '"':
+			quoted = !quoted
+		case quoted && c == '\\':
+			i++ // skip the escaped byte
+		case quoted && c < 0x20:
+			fixed = append(fixed, data[start:i]...)
+			fixed = fmt.Appendf(fixed, "\\u%04x", c)
+			start = i + 1
+		}
+	}
+	if fixed == nil {
+		return nil
+	}
+	return append(fixed, data[start:]...)
 }
 
 // EntryFileName returns the history file name for a run.

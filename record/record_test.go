@@ -337,12 +337,20 @@ func TestScript_TimestampPresent(t *testing.T) {
 // --- JSON validity ---
 
 func TestScript_ValidJSON(t *testing.T) {
+	var controls strings.Builder
+	for c := byte(1); c < 0x20; c++ {
+		controls.WriteByte(c)
+	}
 	inputs := []struct {
 		name  string
 		input string
 	}{
 		{"empty", ""},
 		{"simple", "simple text"},
+		{"ANSI colors", "\x1b[32mPASS\x1b[0m"},
+		{"backspace and form feed", "hello\b\fworld"},
+		{"all C0 except NUL", controls.String()},
+		{"mixed UTF-8 and controls", "λ\n\n中文 \x1b[31m☃\x1b[0m"},
 		{"quotes", `with "quotes"`},
 		{"newlines", "with\nnewlines"},
 		{"tabs", "with\ttabs"},
@@ -360,28 +368,10 @@ func TestScript_ValidJSON(t *testing.T) {
 
 	for _, tt := range inputs {
 		t.Run(tt.name, func(t *testing.T) {
-			home := t.TempDir()
-			scriptPath := filepath.Join(t.TempDir(), "record")
-			os.WriteFile(scriptPath, ScriptContent, 0o755)
-
-			cmd := exec.Command("sh", scriptPath, "a1000013", "json-test", "0")
-			cmd.Stdin = strings.NewReader(tt.input)
-			cmd.Env = []string{"HOME=" + home, "PATH=" + os.Getenv("PATH")}
-
-			output, err := cmd.CombinedOutput()
-			if err != nil {
-				t.Fatalf("script failed: %v\n%s", err, output)
-			}
-
-			files, _ := filepath.Glob(filepath.Join(home, ".lazycron", "history", "*.json"))
-			if len(files) != 1 {
-				t.Fatalf("expected 1 file, got %d", len(files))
-			}
-
-			data, _ := os.ReadFile(files[0])
-			var entry map[string]interface{}
-			if err := json.Unmarshal(data, &entry); err != nil {
-				t.Errorf("invalid JSON for input %q: %v\nraw: %s", tt.input, err, data)
+			name := "job " + tt.input
+			entry, _ := runRecordScript(t, tt.input, "a1000013", name, "0")
+			if entry.JobName != name || entry.Output != tt.input {
+				t.Errorf("got name %q, output %q, want %q and %q", entry.JobName, entry.Output, name, tt.input)
 			}
 		})
 	}

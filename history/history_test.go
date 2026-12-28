@@ -263,3 +263,36 @@ func TestWriteEntry_CreatesDirs(t *testing.T) {
 		t.Error("WriteEntry should create history dir")
 	}
 }
+
+func TestLegacyControlCharacters(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "legacy.json")
+	const name = "build\b\f"
+	const output = "λ: \"\\\x1b[31mfailed\x1b[0m\n"
+	data := []byte("{\n  \"job_name\": \"build\b\f\",\n  \"output\": \"λ: \\\"\\\\\x1b[31mfailed\x1b[0m\\n\",\n  \"success\": false\n}\n")
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := LoadAllFrom(dir)
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("LoadAllFrom = %v, %v", entries, err)
+	}
+	// RemoteBackend passes the bytes it read directly to ParseEntry.
+	remote, err := ParseEntry("/remote/history/legacy.json", data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range []Entry{entries[0], remote} {
+		if e.JobName != name || e.Output != output || e.RunID != "legacy" || e.Success == nil || *e.Success {
+			t.Errorf("recovered entry = %+v", e)
+		}
+	}
+}
+
+func TestParseEntryRejectsMalformedHistory(t *testing.T) {
+	for _, s := range []string{"{\x1b\"output\":\"x\"}", "{\"output\":\"\x1b\"", "{\"output\":42}"} {
+		if _, err := ParseEntry("broken.json", []byte(s)); err == nil {
+			t.Errorf("accepted malformed entry %q", s)
+		}
+	}
+}

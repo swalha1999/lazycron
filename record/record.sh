@@ -25,16 +25,23 @@ else
   SUCCESS="false"
 fi
 
-# JSON-escape: backslashes, quotes, carriage returns, tabs, then newlines
+# Escape JSON strings without reserving a control byte as a newline marker.
+# The extra newline terminates the last awk record, even for an empty string.
 json_escape() {
-  RS="$(printf '\036')"
-  printf '%s' "$1" | \
-    sed -e 's/\\/\\\\/g' \
-        -e 's/"/\\"/g' \
-        -e "s/$(printf '\r')/\\\\r/g" \
-        -e "s/$(printf '\t')/\\\\t/g" | \
-    tr '\n' "$RS" | \
-    sed "s/$RS/\\\\n/g"
+  printf '%s\n' "$1" | LC_ALL=C awk '
+    BEGIN {
+      for (i = 1; i < 32; i++) esc[sprintf("%c", i)] = sprintf("\\u%04x", i)
+      esc["\""] = "\\\""
+      esc["\\"] = "\\\\"
+    }
+    NR > 1 { printf "\\n" }
+    !/[[:cntrl:]"\\]/ { printf "%s", $0; next }
+    {
+      for (i = 1; i <= length($0); i++) {
+        c = substr($0, i, 1)
+        printf "%s", (c in esc ? esc[c] : c)
+      }
+    }'
 }
 
 ESC_JOB="$(json_escape "$JOB")"
